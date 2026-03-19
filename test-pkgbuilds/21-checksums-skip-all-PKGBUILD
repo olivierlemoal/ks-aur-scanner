@@ -1,0 +1,27 @@
+# Maintainer: Quick Dev <quick@example.com>
+# All checksums are SKIP — suspicious for non-VCS sources
+pkgname=quick-notes
+pkgver=1.4.0
+pkgrel=1
+pkgdesc="Quick note-taking application"
+arch=('x86_64')
+url="https://github.com/example/quick-notes"
+license=('MIT')
+depends=('qt5-base')
+source=("https://github.com/example/quick-notes/archive/v${pkgver}.tar.gz"
+        "https://cdn.example.com/notes-plugins-${pkgver}.tar.gz"
+        "https://cdn.example.com/notes-themes-${pkgver}.tar.gz")
+sha256sums=('SKIP'
+            'SKIP'
+            'SKIP')
+
+build() {
+    cd "$pkgname-$pkgver"
+    qmake
+    make
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    make INSTALL_ROOT="$pkgdir" install
+}

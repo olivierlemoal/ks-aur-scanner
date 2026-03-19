@@ -1,0 +1,30 @@
+# Maintainer: John Doe <john@example.com>
+# A perfectly normal, legitimate PKGBUILD for testing false positives
+pkgname=hello-world
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="A simple hello world application"
+arch=('x86_64')
+url="https://github.com/example/hello-world"
+license=('MIT')
+depends=('glibc')
+makedepends=('gcc' 'make')
+source=("https://github.com/example/hello-world/archive/v${pkgver}.tar.gz")
+sha256sums=('a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2')
+
+build() {
+    cd "$pkgname-$pkgver"
+    make
+}
+
+check() {
+    cd "$pkgname-$pkgver"
+    make test
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 hello "$pkgdir/usr/bin/hello"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

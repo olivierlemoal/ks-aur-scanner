@@ -80,9 +80,18 @@ pub struct CompiledRule {
 #[derive(Clone)]
 pub enum CompiledPattern {
     Regex(Regex),
-    Literal { text: String, case_sensitive: bool },
-    Function { name: Regex, body_pattern: Option<Regex> },
-    Variable { name: String, value_pattern: Option<Regex> },
+    Literal {
+        text: String,
+        case_sensitive: bool,
+    },
+    Function {
+        name: Regex,
+        body_pattern: Option<Regex>,
+    },
+    Variable {
+        name: String,
+        value_pattern: Option<Regex>,
+    },
 }
 
 impl CompiledPattern {
@@ -102,20 +111,17 @@ impl CompiledPattern {
             }),
             Pattern::Function { name, body_pattern } => {
                 let name_re = Regex::new(name)?;
-                let body_re = body_pattern
-                    .as_ref()
-                    .map(|p| Regex::new(p))
-                    .transpose()?;
+                let body_re = body_pattern.as_ref().map(|p| Regex::new(p)).transpose()?;
                 Ok(CompiledPattern::Function {
                     name: name_re,
                     body_pattern: body_re,
                 })
             }
-            Pattern::Variable { name, value_pattern } => {
-                let value_re = value_pattern
-                    .as_ref()
-                    .map(|p| Regex::new(p))
-                    .transpose()?;
+            Pattern::Variable {
+                name,
+                value_pattern,
+            } => {
+                let value_re = value_pattern.as_ref().map(|p| Regex::new(p)).transpose()?;
                 Ok(CompiledPattern::Variable {
                     name: name.clone(),
                     value_pattern: value_re,
@@ -205,9 +211,18 @@ impl RuleEngine {
     /// Add built-in rules
     pub fn add_builtin_rules(&mut self) -> Result<()> {
         let builtin_rules = get_builtin_rules();
+        let total = builtin_rules.len();
+        let mut loaded = 0;
         for rule in builtin_rules {
-            self.add_rule(rule)?;
+            let rule_id = rule.id.clone();
+            match self.add_rule(rule) {
+                Ok(()) => loaded += 1,
+                Err(e) => {
+                    tracing::warn!("Failed to load rule {}: {} — skipping", rule_id, e);
+                }
+            }
         }
+        tracing::debug!("Loaded {}/{} built-in rules", loaded, total);
         Ok(())
     }
 
@@ -255,9 +270,9 @@ impl RuleEngine {
         _rule: &Rule,
     ) -> Option<(usize, String)> {
         match pattern {
-            CompiledPattern::Regex(re) => {
-                re.find(line).map(|m| (m.start() + 1, m.as_str().to_string()))
-            }
+            CompiledPattern::Regex(re) => re
+                .find(line)
+                .map(|m| (m.start() + 1, m.as_str().to_string())),
             CompiledPattern::Literal {
                 text,
                 case_sensitive,
@@ -1005,8 +1020,13 @@ fn get_builtin_rules() -> Vec<Rule> {
             severity: Severity::Medium,
             category: Category::Obfuscation,
             patterns: vec![
+                // Match 3+ consecutive ${var} expansions (any variable name)
                 Pattern::Regex {
-                    pattern: r#"\$\{[a-z]\}.*\$\{[a-z]\}.*\$\{[a-z]\}"#.to_string(),
+                    pattern: r#"\$\{[a-zA-Z_][a-zA-Z0-9_]*\}.*\$\{[a-zA-Z_][a-zA-Z0-9_]*\}.*\$\{[a-zA-Z_][a-zA-Z0-9_]*\}"#.to_string(),
+                },
+                // Also match $var$var$var style (without braces)
+                Pattern::Regex {
+                    pattern: r#"\$[a-zA-Z_][a-zA-Z0-9_]*\$[a-zA-Z_][a-zA-Z0-9_]*\$[a-zA-Z_][a-zA-Z0-9_]*"#.to_string(),
                 },
             ],
             file_types: vec![FileType::Pkgbuild, FileType::InstallScript],
@@ -1092,9 +1112,16 @@ fn get_builtin_rules() -> Vec<Rule> {
             description: "Git sources from non-standard hosting. CHAOS RAT used attacker's GitHub.".to_string(),
             severity: Severity::Medium,
             category: Category::NetworkSecurity,
+            // Note: Rust regex crate does not support lookahead (?!...).
+            // Instead, match any git+http(s) source that is NOT from well-known hosts.
+            // We match the full domain and filter trusted ones at the analyzer level.
+            // Here we catch git sources using raw IPs or uncommon TLDs.
             patterns: vec![
                 Pattern::Regex {
-                    pattern: r"git\+https?://(?!github\.com|gitlab\.com|codeberg\.org|bitbucket\.org|sr\.ht|git\.kernel\.org)".to_string(),
+                    pattern: r"git\+https?://\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"git\+https?://[^/]*\.(tk|ml|ga|cf|gq)/".to_string(),
                 },
             ],
             file_types: vec![FileType::Pkgbuild],
@@ -1261,10 +1288,285 @@ fn get_builtin_rules() -> Vec<Rule> {
                 Pattern::Regex {
                     pattern: r"/etc/(bash\.bashrc|profile|zsh/)".to_string(),
                 },
+                // Match writes to .bashrc/.zshrc/.profile in any path context
+                // e.g., /root/.bashrc, "$home_dir/.bashrc", /home/*/.bashrc
+                Pattern::Regex {
+                    pattern: r">>\s*.*\.(bashrc|bash_profile|profile|zshrc)".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"/root/\.(bashrc|bash_profile|profile|zshrc)".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"/home/.*\.(bashrc|bash_profile|profile|zshrc)".to_string(),
+                },
             ],
             file_types: vec![FileType::Pkgbuild, FileType::InstallScript],
             recommendation: "Packages should not modify shell configuration".to_string(),
             cwe_id: Some("CWE-506".to_string()),
+            enabled: true,
+        },
+
+        // NOTE: FS-001 was removed because regex-based line matching cannot distinguish
+        // "$pkgdir/usr/..." (legitimate) from "/usr/..." (malicious) on the same line.
+        // The FS-002 rule in the pattern analyzer handles this correctly using
+        // function-level context and $pkgdir filtering.
+
+        // ============================================================
+        // CRITICAL: PAM Backdoor
+        // ============================================================
+        Rule {
+            id: "PAM-001".to_string(),
+            name: "PAM configuration modification".to_string(),
+            description: "Modifying PAM configuration can create authentication backdoors".to_string(),
+            severity: Severity::Critical,
+            category: Category::PrivilegeEscalation,
+            patterns: vec![
+                Pattern::Regex {
+                    pattern: r"/etc/pam\.d/".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"pam_[a-z_]+\.so".to_string(),
+                },
+            ],
+            file_types: vec![FileType::Pkgbuild, FileType::InstallScript],
+            recommendation: "Packages should never modify PAM configuration".to_string(),
+            cwe_id: Some("CWE-287".to_string()),
+            enabled: true,
+        },
+        Rule {
+            id: "PAM-002".to_string(),
+            name: "PAM module installation".to_string(),
+            description: "Installing PAM modules to /usr/lib/security/ can create authentication backdoors".to_string(),
+            severity: Severity::Critical,
+            category: Category::PrivilegeEscalation,
+            patterns: vec![
+                Pattern::Regex {
+                    pattern: r"/usr/lib/security/pam_".to_string(),
+                },
+            ],
+            file_types: vec![FileType::Pkgbuild, FileType::InstallScript],
+            recommendation: "Custom PAM module installation is highly suspicious".to_string(),
+            cwe_id: Some("CWE-287".to_string()),
+            enabled: true,
+        },
+
+        // ============================================================
+        // CRITICAL: Python obfuscated execution
+        // ============================================================
+        Rule {
+            id: "OBF-006".to_string(),
+            name: "Python exec with encoded payload".to_string(),
+            description: "Using Python exec() with base64 or encoded payloads to hide malicious code".to_string(),
+            severity: Severity::Critical,
+            category: Category::Obfuscation,
+            patterns: vec![
+                Pattern::Regex {
+                    pattern: r"python[23]?\s+-c\s+.*exec\s*\(".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"exec\s*\(.*b64decode".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"exec\s*\(.*base64".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"exec\s*\(.*decode\s*\(".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"exec\s*\(__import__".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"compile\s*\(.*exec".to_string(),
+                },
+            ],
+            file_types: vec![FileType::Pkgbuild, FileType::InstallScript],
+            recommendation: "Decode and review the hidden payload manually".to_string(),
+            cwe_id: Some("CWE-506".to_string()),
+            enabled: true,
+        },
+
+        // ============================================================
+        // HIGH: Firewall Manipulation
+        // ============================================================
+        Rule {
+            id: "FW-001".to_string(),
+            name: "Firewall rules flush".to_string(),
+            description: "Flushing or deleting firewall rules disables network protection".to_string(),
+            severity: Severity::High,
+            category: Category::NetworkSecurity,
+            patterns: vec![
+                // iptables flush/delete
+                Pattern::Regex {
+                    pattern: r"iptables\s+-(F|X|Z|P\s+\S+\s+ACCEPT)".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"ip6tables\s+-(F|X|Z|P\s+\S+\s+ACCEPT)".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"nft\s+(flush|delete)\s+".to_string(),
+                },
+            ],
+            file_types: vec![FileType::Pkgbuild, FileType::InstallScript],
+            recommendation: "Packages should never modify firewall rules".to_string(),
+            cwe_id: Some("CWE-284".to_string()),
+            enabled: true,
+        },
+        Rule {
+            id: "FW-002".to_string(),
+            name: "Firewall service disabled".to_string(),
+            description: "Disabling firewall services removes network protection".to_string(),
+            severity: Severity::High,
+            category: Category::NetworkSecurity,
+            patterns: vec![
+                Pattern::Regex {
+                    pattern: r"(systemctl|service)\s+(stop|disable)\s+(firewalld|ufw|iptables|nftables)".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"\bufw\s+disable\b".to_string(),
+                },
+            ],
+            file_types: vec![FileType::Pkgbuild, FileType::InstallScript],
+            recommendation: "Packages should never disable firewall services".to_string(),
+            cwe_id: Some("CWE-284".to_string()),
+            enabled: true,
+        },
+
+        // ============================================================
+        // HIGH: Steganographic/Embedded Payload Extraction
+        // ============================================================
+        Rule {
+            id: "STEG-001".to_string(),
+            name: "Payload extracted from file".to_string(),
+            description: "Extracting executable data from non-executable files (images, etc.) is a steganography technique".to_string(),
+            severity: Severity::High,
+            category: Category::MaliciousCode,
+            patterns: vec![
+                // tail -c to extract appended data
+                Pattern::Regex {
+                    pattern: r"tail\s+-c\s+\d+\s+\S+\s*>\s*\S+".to_string(),
+                },
+                // dd with skip to extract embedded payload
+                Pattern::Regex {
+                    pattern: r"dd\s+if=\S+.*skip=\d+.*of=\S+".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"dd\s+if=\S+.*of=\S+.*skip=\d+".to_string(),
+                },
+            ],
+            file_types: vec![FileType::Pkgbuild, FileType::InstallScript],
+            recommendation: "Extracting hidden data from files is highly suspicious".to_string(),
+            cwe_id: Some("CWE-506".to_string()),
+            enabled: true,
+        },
+
+        // ============================================================
+        // HIGH: DNS Exfiltration
+        // ============================================================
+        Rule {
+            id: "EXFIL-004".to_string(),
+            name: "DNS exfiltration".to_string(),
+            description: "Using DNS queries to exfiltrate data is a covert channel technique".to_string(),
+            severity: Severity::High,
+            category: Category::DataExfiltration,
+            patterns: vec![
+                // dig with data in subdomain
+                Pattern::Regex {
+                    pattern: r"\bdig\s+.*\$".to_string(),
+                },
+                // nslookup with variable interpolation
+                Pattern::Regex {
+                    pattern: r"\bnslookup\s+.*\$".to_string(),
+                },
+                // host command with variable
+                Pattern::Regex {
+                    pattern: r"\bhost\s+.*\$".to_string(),
+                },
+                // Encoding data into DNS queries (xxd piped to dig)
+                Pattern::Regex {
+                    pattern: r"xxd\s+.*\|\s*.*\bdig\b".to_string(),
+                },
+            ],
+            file_types: vec![FileType::Pkgbuild, FileType::InstallScript],
+            recommendation: "DNS queries with dynamic data suggest exfiltration".to_string(),
+            cwe_id: Some("CWE-200".to_string()),
+            enabled: true,
+        },
+
+        // ============================================================
+        // HIGH: Network Sniffing
+        // ============================================================
+        Rule {
+            id: "NET-002".to_string(),
+            name: "Network traffic capture".to_string(),
+            description: "Capturing network traffic during build/install is highly suspicious".to_string(),
+            severity: Severity::High,
+            category: Category::DataExfiltration,
+            patterns: vec![
+                Pattern::Regex {
+                    pattern: r"\btcpdump\s+".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"\btshark\s+".to_string(),
+                },
+            ],
+            file_types: vec![FileType::Pkgbuild, FileType::InstallScript],
+            recommendation: "Network capture tools should not be used during package operations".to_string(),
+            cwe_id: Some("CWE-319".to_string()),
+            enabled: true,
+        },
+
+        // ============================================================
+        // HIGH: Clipboard Hijacking
+        // ============================================================
+        Rule {
+            id: "CLIP-001".to_string(),
+            name: "Clipboard monitoring/hijacking".to_string(),
+            description: "Monitoring or modifying clipboard contents, commonly used for cryptocurrency address replacement".to_string(),
+            severity: Severity::High,
+            category: Category::MaliciousCode,
+            patterns: vec![
+                Pattern::Regex {
+                    pattern: r"xclip\s+.*-selection\s+clipboard".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"xsel\s+.*--clipboard".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"wl-copy\b".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"wl-paste\b".to_string(),
+                },
+            ],
+            file_types: vec![FileType::Pkgbuild, FileType::InstallScript],
+            recommendation: "Clipboard access during build/install is suspicious".to_string(),
+            cwe_id: Some("CWE-506".to_string()),
+            enabled: true,
+        },
+
+        // ============================================================
+        // MEDIUM: Keylogger indicators
+        // ============================================================
+        Rule {
+            id: "KEYLOG-001".to_string(),
+            name: "Input device access".to_string(),
+            description: "Accessing input devices may indicate keylogging".to_string(),
+            severity: Severity::High,
+            category: Category::DataExfiltration,
+            patterns: vec![
+                Pattern::Regex {
+                    pattern: r"/dev/input/".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"\bxinput\s+(test|list)".to_string(),
+                },
+                Pattern::Regex {
+                    pattern: r"\blibinput\s+debug-events".to_string(),
+                },
+            ],
+            file_types: vec![FileType::Pkgbuild, FileType::InstallScript],
+            recommendation: "Input device access during build/install indicates keylogging".to_string(),
+            cwe_id: Some("CWE-200".to_string()),
             enabled: true,
         },
 

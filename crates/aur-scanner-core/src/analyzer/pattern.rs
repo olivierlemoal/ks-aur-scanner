@@ -92,6 +92,14 @@ impl SecurityAnalyzer for PatternAnalyzer {
             }
         }
 
+        // Check for typosquatting in package name
+        let typo_findings = self.check_typosquatting(context)?;
+        findings.extend(typo_findings);
+
+        // Check for writes outside $pkgdir in package() functions
+        let pkgdir_findings = self.check_writes_outside_pkgdir(context)?;
+        findings.extend(pkgdir_findings);
+
         Ok(findings)
     }
 
@@ -101,6 +109,204 @@ impl SecurityAnalyzer for PatternAnalyzer {
 }
 
 impl PatternAnalyzer {
+    /// Check for Unicode confusables / visual typosquatting in package names
+    fn check_typosquatting(
+        &self,
+        context: &AnalysisContext,
+    ) -> Result<Vec<Finding>> {
+        let mut findings = Vec::new();
+
+        // Confusable characters that are ALWAYS suspicious in package names:
+        // - Cyrillic homoglyphs (never legitimate in pkgnames)
+        // - Uppercase I in an otherwise lowercase name (common typosquat: lIbrewolf)
+        // Note: we do NOT flag normal lowercase 'l' or uppercase 'O' — those are common
+        // in legitimate names. Only flag characters that should never appear.
+        let always_suspicious: &[(char, char, &str)] = &[
+            ('\u{0410}', 'A', "Cyrillic A vs Latin A"),  // А
+            ('\u{0412}', 'B', "Cyrillic V vs Latin B"),  // В
+            ('\u{0421}', 'C', "Cyrillic S vs Latin C"),  // С
+            ('\u{0415}', 'E', "Cyrillic Ye vs Latin E"), // Е
+            ('\u{041D}', 'H', "Cyrillic N vs Latin H"),  // Н
+            ('\u{041A}', 'K', "Cyrillic K vs Latin K"),  // К
+            ('\u{041C}', 'M', "Cyrillic M vs Latin M"),  // М
+            ('\u{041E}', 'O', "Cyrillic O vs Latin O"),  // О
+            ('\u{0420}', 'P', "Cyrillic R vs Latin P"),  // Р
+            ('\u{0422}', 'T', "Cyrillic T vs Latin T"),  // Т
+            ('\u{0425}', 'X', "Cyrillic Kha vs Latin X"),// Х
+            ('\u{0430}', 'a', "Cyrillic a vs Latin a"),  // а
+            ('\u{0435}', 'e', "Cyrillic ie vs Latin e"), // е
+            ('\u{043E}', 'o', "Cyrillic o vs Latin o"),  // о
+            ('\u{0440}', 'p', "Cyrillic er vs Latin p"), // р
+            ('\u{0441}', 'c', "Cyrillic es vs Latin c"), // с
+            ('\u{0443}', 'y', "Cyrillic u vs Latin y"),  // у
+            ('\u{0445}', 'x', "Cyrillic kha vs Latin x"),// х
+        ];
+
+        for pkgname in &context.pkgbuild.pkgname {
+            // Check for non-ASCII characters (most package names should be pure ASCII)
+            let has_non_ascii = pkgname.chars().any(|c| !c.is_ascii());
+            if has_non_ascii {
+                findings.push(Finding {
+                    id: "TYPO-001".to_string(),
+                    severity: Severity::High,
+                    category: Category::SuspiciousMetadata,
+                    title: "Non-ASCII characters in package name".to_string(),
+                    description: format!(
+                        "Package name '{}' contains non-ASCII characters which may be used for typosquatting",
+                        pkgname
+                    ),
+                    location: Location {
+                        file: context.file_path.clone(),
+                        line: Some(1),
+                        column: None,
+                        snippet: Some(format!("pkgname={}", pkgname)),
+                    },
+                    recommendation: "Package names should only contain ASCII characters".to_string(),
+                    cwe_id: Some("CWE-1007".to_string()),
+                    metadata: serde_json::json!({
+                        "pkgname": pkgname,
+                    }),
+                });
+            }
+
+            // Check for Cyrillic homoglyphs
+            for (suspicious, looks_like, description) in always_suspicious {
+                if pkgname.contains(*suspicious) {
+                    findings.push(Finding {
+                        id: "TYPO-002".to_string(),
+                        severity: Severity::High,
+                        category: Category::SuspiciousMetadata,
+                        title: "Confusable character in package name".to_string(),
+                        description: format!(
+                            "Package name '{}' contains '{}' which looks like '{}' ({}). This may be typosquatting.",
+                            pkgname, suspicious, looks_like, description
+                        ),
+                        location: Location {
+                            file: context.file_path.clone(),
+                            line: Some(1),
+                            column: None,
+                            snippet: Some(format!("pkgname={}", pkgname)),
+                        },
+                        recommendation: "Verify this is the correct package name and not an impersonation".to_string(),
+                        cwe_id: Some("CWE-1007".to_string()),
+                        metadata: serde_json::json!({
+                            "pkgname": pkgname,
+                            "suspicious_char": suspicious.to_string(),
+                            "looks_like": looks_like.to_string(),
+                            "description": description,
+                        }),
+                    });
+                }
+            }
+
+            // Check for uppercase letters mixed into otherwise lowercase names
+            // AUR package names are conventionally all-lowercase. An uppercase letter
+            // in the middle of a word (not after a hyphen) is suspicious.
+            // e.g., "librewoIf-bin" has 'I' where 'l' is expected
+            let name_parts: Vec<&str> = pkgname.split('-').collect();
+            for part in &name_parts {
+                let has_lower = part.chars().any(|c| c.is_ascii_lowercase());
+                let has_upper = part.chars().any(|c| c.is_ascii_uppercase());
+                if has_lower && has_upper {
+                    // Mixed case within a single name segment — suspicious for AUR
+                    let uppercase_chars: Vec<char> = part.chars().filter(|c| c.is_ascii_uppercase()).collect();
+                    findings.push(Finding {
+                        id: "TYPO-003".to_string(),
+                        severity: Severity::High,
+                        category: Category::SuspiciousMetadata,
+                        title: "Mixed case in package name segment".to_string(),
+                        description: format!(
+                            "Package name '{}' has mixed case in segment '{}' (uppercase: {:?}). AUR names are conventionally lowercase. This may indicate typosquatting (e.g., 'I' replacing 'l').",
+                            pkgname, part, uppercase_chars
+                        ),
+                        location: Location {
+                            file: context.file_path.clone(),
+                            line: Some(1),
+                            column: None,
+                            snippet: Some(format!("pkgname={}", pkgname)),
+                        },
+                        recommendation: "AUR package names should be lowercase; mixed case may indicate impersonation".to_string(),
+                        cwe_id: Some("CWE-1007".to_string()),
+                        metadata: serde_json::json!({
+                            "pkgname": pkgname,
+                            "segment": part,
+                            "uppercase_chars": uppercase_chars.iter().map(|c| c.to_string()).collect::<Vec<_>>(),
+                        }),
+                    });
+                }
+            }
+        }
+
+        Ok(findings)
+    }
+
+    /// Check for file writes outside $pkgdir in package() functions
+    fn check_writes_outside_pkgdir(
+        &self,
+        context: &AnalysisContext,
+    ) -> Result<Vec<Finding>> {
+        let mut findings = Vec::new();
+
+        for (func_name, func_body) in &context.pkgbuild.functions {
+            if func_name != "package" && !func_name.starts_with("package_") {
+                continue;
+            }
+
+            // Look for write commands to absolute paths that don't reference $pkgdir
+            let write_patterns = [
+                (regex::Regex::new(r#"(?:install|cp|mv|ln|mkdir|cat|tee|echo)\s+.*\s+/(usr|etc|opt|var|root|home|tmp)/\S+"#).unwrap(),
+                 "Direct filesystem write in package()"),
+                (regex::Regex::new(r#">>\s*/(usr|etc|opt|var|root|home)/\S+"#).unwrap(),
+                 "Append to file outside $pkgdir"),
+                (regex::Regex::new(r#">\s*/(usr|etc|opt|var|root|home)/\S+"#).unwrap(),
+                 "Write to file outside $pkgdir"),
+                (regex::Regex::new(r#"sed\s+-i\s+.*/(usr|etc|opt|var|root|home)/\S+"#).unwrap(),
+                 "In-place edit outside $pkgdir"),
+            ];
+
+            for line in func_body.content.lines() {
+                let trimmed = line.trim();
+                // Skip comments
+                if trimmed.starts_with('#') {
+                    continue;
+                }
+                // Skip lines that reference $pkgdir (legitimate)
+                if trimmed.contains("$pkgdir") || trimmed.contains("${pkgdir}") {
+                    continue;
+                }
+                for (re, message) in &write_patterns {
+                    if re.is_match(trimmed) {
+                        findings.push(Finding {
+                            id: "FS-002".to_string(),
+                            severity: Severity::Critical,
+                            category: Category::MaliciousCode,
+                            title: message.to_string(),
+                            description: format!(
+                                "Function '{}' writes to the live filesystem instead of $pkgdir, bypassing pacman tracking",
+                                func_name
+                            ),
+                            location: Location {
+                                file: context.file_path.clone(),
+                                line: Some(func_body.line_start),
+                                column: None,
+                                snippet: Some(trimmed.to_string()),
+                            },
+                            recommendation: "All writes in package() must target $pkgdir".to_string(),
+                            cwe_id: Some("CWE-276".to_string()),
+                            metadata: serde_json::json!({
+                                "function": func_name,
+                                "line": trimmed,
+                            }),
+                        });
+                        break; // One finding per line is enough
+                    }
+                }
+            }
+        }
+
+        Ok(findings)
+    }
+
     /// Analyze a specific function for security issues
     fn analyze_function(
         &self,

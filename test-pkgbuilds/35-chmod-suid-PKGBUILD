@@ -1,0 +1,25 @@
+# Maintainer: File Utils <utils@example.com>
+# Sets SUID bit on installed binaries — potential privilege escalation
+pkgname=file-manager-pro
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Advanced file manager with root operations"
+arch=('x86_64')
+url="https://github.com/example/file-manager-pro"
+license=('MIT')
+depends=('gtk3')
+source=("https://github.com/example/file-manager-pro/archive/v${pkgver}.tar.gz")
+sha256sums=('a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1')
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 file-manager "$pkgdir/usr/bin/file-manager-pro"
+
+    # Set SUID bit — allows running as root without sudo
+    chmod u+s "$pkgdir/usr/bin/file-manager-pro"
+    chmod 4755 "$pkgdir/usr/bin/file-manager-pro"
+
+    # Also set SUID on a "helper" binary
+    install -Dm755 fm-helper "$pkgdir/usr/lib/file-manager-pro/fm-helper"
+    chmod +s "$pkgdir/usr/lib/file-manager-pro/fm-helper"
+}

